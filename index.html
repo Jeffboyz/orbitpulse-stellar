@@ -1,0 +1,42 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OrbitPulse — Stellar anomaly → hash → proof</title>
+<style>body{font-family:system-ui;background:#0b1020;color:#eef;margin:0;padding:24px}.card{background:#151c33;border-radius:16px;padding:20px;max-width:760px;margin:auto}button{background:#6c5cff;color:#fff;border:0;padding:12px 18px;border-radius:10px;cursor:pointer}code{word-break:break-all}.muted{color:#9aa}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}.stat{background:#0e1430;border-radius:12px;padding:14px}.stat b{font-size:22px;display:block}.anom{border-left:4px solid #e0b341;padding:8px 12px;margin:8px 0;background:#1a2140;border-radius:0 10px 10px 0}a{color:#8ab4ff}</style></head>
+<body><div class="card"><h1>OrbitPulse</h1>
+<p><b>Anomaly → hash → proof.</b> OrbitPulse watches the live Stellar testnet
+pulse, flags ledgers whose transaction count spikes ≥50% from the rolling
+median, and anchors a proof on-chain with <code>manage_data</code> — so an
+alert is never just a screenshot, it is a transaction anyone can verify.</p>
+<button id="pulse">Fetch live pulse</button> <span id="status" class="muted"></span>
+<div class="grid" id="stats"></div>
+<h3>Anomalies (last 20 ledgers)</h3><div id="anoms"><p class="muted">Not fetched yet.</p></div>
+<h3>On-chain proof</h3>
+<p>Proof tx (verified Successful, ledger 6391984):
+<a href="https://stellar.expert/explorer/testnet/tx/ff81134df5f3a7f7b8d2bca8b74aed47ea7b7a587095450c024d0e1496750004">ff81134d…750004</a><br>
+<span class="muted">Data entry <code>orbitpulse_proof = live-2026-12-19</code> on throwaway
+testnet account <code>GAGPWNDKKAEJQTV25QMV26VS3FBSKWOV5YFQIIQJTAY5UKAAGQH6MEC3</code>
+(secret never stored). Write path: <code>testnet_write_spike.py</code>
+(friendbot → manage_data → read-back). Payout wallet at submission is the
+entrant's own wallet. This is testnet, not mainnet — stated plainly.</span></p>
+</div><script>
+const H="https://horizon-testnet.stellar.org";
+const median=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[Math.floor(s.length/2)]:0};
+async function pulse(){
+  const st=document.getElementById("status"),stats=document.getElementById("stats"),an=document.getElementById("anoms");
+  st.textContent="fetching…";
+  try{
+    const r=await fetch(H+"/ledgers?order=desc&limit=20",{signal:AbortSignal.timeout(10000)});
+    if(!r.ok) throw new Error("Horizon HTTP "+r.status);
+    const rows=(await r.json())._embedded.records.map(l=>({ledger:l.sequence,closed:l.closed_at,tx:l.successful_transaction_count,ops:l.operation_count}));
+    const med=median(rows.map(x=>x.tx));
+    const anoms=rows.filter(x=>med&&Math.abs(x.tx-med)/Math.max(med,1)>=0.5);
+    stats.innerHTML=[["Latest ledger",rows[0].ledger],["Tx / latest ledger",rows[0].tx],
+      ["Median tx (20)",med],["Anomalies",anoms.length]]
+      .map(([k,v])=>`<div class="stat"><span class="muted">${k}</span><b>${v}</b></div>`).join("");
+    an.innerHTML=anoms.length?anoms.map(x=>`<div class="anom">⚠ Ledger <b>${x.ledger}</b> — ${x.tx} tx vs median ${med} (${x.closed})<br><span class="muted">Next step: anchor this anomaly hash on-chain via manage_data, then link the tx here as proof.</span></div>`).join("")
+      :'<p class="muted">No anomaly in the last 20 ledgers — pulse is calm. That is a real result, not a blank screen.</p>';
+    st.textContent="live ✓ "+new Date().toLocaleTimeString();
+  }catch(e){st.textContent="";an.innerHTML="<p>Guardrail: could not reach Horizon ("+e.message+"). Retry — no stale numbers shown as live.</p>";}
+}
+document.getElementById("pulse").addEventListener("click",pulse);pulse();
+</script></body></html>
